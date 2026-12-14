@@ -1,78 +1,287 @@
-# Glint: Instagram-inspired social platform
+# Glint
 
-Stack: React + Vite + Tailwind (frontend) · Flask + Flask-SocketIO + JWT + bcrypt (backend) · MySQL via XAMPP.
-Media is stored on the backend's local `uploads/` folder (see "Decisions" below).
+An Instagram-inspired social media platform with photo and video sharing, stories, reels, real-time messaging and live notifications.
 
-## Upgrading an existing database (do this once)
-Open each file below, **copy its contents** (not the file path), and paste them into phpMyAdmin: `glint` database -> SQL tab -> Go.
-1. `database/migrations/002_search_history.sql` (skip if you already ran it)
-2. `database/migrations/003_messaging_settings.sql` (adds message delivery times and the hidden-story list)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?logo=tailwindcss&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.0-000000?logo=flask&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-Real--time-010101?logo=socketdotio&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white)
 
-New installs get everything from `schema.sql`. Then `pip install -r backend/requirements.txt` again (adds `simple-websocket`).
+**[View the Live Demo](https://YOUR-LIVE-LINK.vercel.app)**
 
-## Run locally (Stage 1: auth)
-1. Start **MySQL** in XAMPP. In phpMyAdmin → Import → choose `database/schema.sql` (creates the `glint` database).
-2. Backend:
-   ```
-   cd backend
-   python -m venv venv && venv\Scripts\activate      # macOS/Linux: source venv/bin/activate
-   pip install -r requirements.txt
-   copy .env.example .env                              # macOS/Linux: cp .env.example .env  (then set SECRET_KEY)
-   python server.py                                    # http://localhost:5000
-   ```
-3. Frontend:
-   ```
-   cd frontend
-   npm install
-   npm run dev                                         # http://localhost:5173
-   ```
-Real-time (chat, typing, online status, badges) uses Socket.IO on the same backend port. Presence is kept in memory, so run **one** backend process.
-If the frontend runs on a port other than 5173, add it to `CORS_ORIGINS` in `backend/.env` (it protects both the API and Socket.IO).
+![Glint home feed](docs/screenshots/home.png)
 
-Password reset: with no SMTP configured, the reset link prints in the backend terminal.
+## Table of Contents
 
-## Decisions
-- Flask replaces Express (`server.js` → `server.py`); `socket/` is named `sockets/` because a folder called `socket` shadows Python's standard library.
-- MySQL replaces Supabase: no Supabase Auth/Storage/RLS. Auth is JWT + bcrypt; ownership checks live in the API; media goes to `backend/uploads/`.
-- Render's disk is ephemeral, so for production media we will need a persistent disk or object storage (Stage 14).
+- [Live Demo](#live-demo)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Configuration](#configuration)
+- [API Overview](#api-overview)
+- [Security](#security)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
 
-## Using TiDB Cloud as the production database
-TiDB is MySQL-compatible, so Glint needs no code changes, only settings. On Render set:
-`DB_HOST` (e.g. gateway01.<region>.prod.aws.tidbcloud.com), `DB_PORT=4000`, `DB_USER` (e.g. `abc123.root`), `DB_PASSWORD`, `DB_NAME=glint`, and **`DB_SSL=true`** (TiDB Cloud rejects unencrypted connections). Import `database/schema.sql` once through TiDB's SQL editor or any MySQL client.
-Check two things in TiDB's SQL editor: `SELECT VERSION();` should be 8.5 or newer, and `SHOW VARIABLES LIKE 'tidb_enable_foreign_key';` should be ON. Glint relies on foreign keys with cascading deletes (deleting a post removes its likes and comments); on older TiDB versions those would be silently ignored.
-Supabase is **not** used for the database or login. It is only an optional place to keep uploaded photos/videos (see below).
+## Live Demo
 
-## Updating a deployed copy
-Don't copy individual files: later versions depend on files added in earlier ones (a partial update crashes the server at startup with `ModuleNotFoundError`). Replace the **whole `backend/` folder** (keep your own `.env`) and the **whole `frontend/src/` folder**, plus `backend/requirements.txt` and `frontend/package.json`, then push. If a Render deploy fails, open **Logs**: the last lines name the exact error.
+**Link:** [https://YOUR-LIVE-LINK.vercel.app](https://YOUR-LIVE-LINK.vercel.app)
 
-## Production: photos that survive deploys (Supabase Storage)
-Render (and most hosts) erase the server's disk on every deploy or restart, so locally stored photos disappear while the database still points to them. In production, store media in Supabase Storage instead:
-1. supabase.com -> New project -> **Storage** -> New bucket named `glint-media` -> tick **Public bucket**.
-2. **Project Settings -> API**: copy the *Project URL* and the **service_role** key (secret: backend only, never in the frontend or GitHub).
-3. On Render, add environment variables: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET=glint-media`, then redeploy.
-New uploads then go to Supabase and are saved as full https URLs. Photos uploaded *before* this change lived on the old disk and are gone: delete those posts and re-upload.
-Leave the three variables empty in development to keep using the local `uploads/` folder.
+Create a free account to explore the app.
 
-**"Cannot reach the server" on the deployed site?** Open the browser console (F12). If it says *blocked by CORS policy*, the backend's `CORS_ORIGINS` doesn't include the address you're visiting from. Vercel gives every redeploy a new address like `glint-abc123-yourname.vercel.app`, so use the wildcard form: `CORS_ORIGINS=https://glint-yourname.vercel.app,https://glint-*-yourname.vercel.app` (the `*` matches one chunk like `abc123`). Browse the stable address (Vercel -> Settings -> Domains), not a per-deploy link.
+## Screenshots
 
-Frontend on Vercel needs `VITE_API_URL` = your backend's https URL (no trailing slash). Backend needs `CORS_ORIGINS` = your Vercel URL(s). Settings -> bottom of the page shows the build time of the version you're running, which tells you whether a Vercel redeploy took effect.
+| Home Feed | Profile |
+|---|---|
+| ![Home feed](docs/screenshots/home.png) | ![User profile](docs/screenshots/profile.png) |
 
-## Photos or videos not showing?
-Uploaded files are stored on disk in `backend/uploads/` (the database only stores their paths). If you unzip a new version of the project into a different folder, copy the old `backend/uploads/` contents into the new one, or set `UPLOAD_DIR=C:/glint-uploads` (any fixed folder) in `backend/.env` so this never happens again. On startup the backend prints the folder it serves from, and logs a warning for every missing file.
+| Messages | Explore |
+|---|---|
+| ![Real-time messaging](docs/screenshots/messages.png) | ![Explore page](docs/screenshots/explore.png) |
 
-## Tests
-- `backend/tests/test_storage.py` (15 checks against a built-in fake Supabase server; no account needed).
-- `backend/tests/test_api.py` (79 checks: follows, private accounts, visibility, drafts, comments, stories, search, explore, reels, blocking) and `backend/tests/test_realtime.py` (77 checks: Socket.IO auth, presence, delivery/read receipts, typing, chat images and shared posts, message deletes, notifications, settings, deactivate/delete). Each needs a freshly imported `schema.sql`: `cd backend && python tests/test_api.py`.
-- Browser (Playwright; backend on :5000 with `CORS_ORIGINS` including :4173, and `npm run build && npx vite preview --port 4173`): `backend/tests/e2e_browser.py` (stages 1-6) and `backend/tests/e2e_realtime.py` (two users chatting live, notifications, settings). Reload `schema.sql` between runs.
+<p align="center">
+  <img src="docs/screenshots/mobile.png" alt="Glint mobile view" width="280">
+</p>
 
-## Stage status
-- [x] 1. Structure, schema, auth
-- [x] 2. App shell: sidebar, mobile nav, right panel, routing, themes
-- [x] 3. Profiles, follows, private accounts + requests, blocking
-- [x] 4. Posts, likes, comments, saves, drafts, crop/adjust
-- [x] 5. Stories
-- [x] 6. Search, Explore, Reels
-- [x] 7. Messaging: real-time chat, typing, online status, sent/delivered/seen, photos, shared posts, delete
-- [x] 8. Notifications: live updates, unread badge, mark read / all read, history, follow-request actions
-- [x] 9. Settings: personal info, email, password, privacy (private account, requests, blocked, hide stories), notification toggles, theme, deactivate/delete
-- [ ] 10. Deployment (Vercel, Render, production database and media storage)
+## Features
+
+**Accounts and profiles**
+- Registration, login with email or username, "remember me" and password reset
+- Editable profiles with avatar, bio, website and location
+- Public and private accounts, follow requests and user blocking
+- Account deactivation and deletion
+
+**Content**
+- Image and MP4 video posts with crop and adjust tools
+- Public, followers-only and draft visibility
+- Likes, comments, replies, saved posts and post reporting
+- Expiring stories with viewer lists and the option to hide them from specific users
+- Explore, Reels, search with history, user suggestions and trending hashtags
+
+**Real time**
+- Direct messaging with photos and shared posts
+- Typing indicators, online status and sent/delivered/seen receipts
+- Live notifications and unread badges
+
+**Interface**
+- Responsive layout with desktop sidebar and mobile navigation
+- Selectable themes
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, Vite, Tailwind CSS, React Router, Axios, Socket.IO Client |
+| Backend | Python, Flask, Flask-SocketIO, Flask-Limiter, Flask-CORS |
+| Authentication | JWT, bcrypt |
+| Database | MySQL 8 / MariaDB 10.4+ (TiDB Cloud compatible) |
+| Media | Pillow; local disk or Supabase Storage |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[React SPA] -- REST /api --> B[Flask API]
+    A <-- Socket.IO --> B
+    B --> C[(MySQL / TiDB)]
+    B --> D[Local uploads or Supabase Storage]
+```
+
+## Project Structure
+
+```text
+.
+├── backend/
+│   ├── config/          # Settings and database connection
+│   ├── controllers/     # Request handling and business logic
+│   ├── middleware/      # JWT authentication
+│   ├── routes/          # API route definitions
+│   ├── services/        # Uploads, storage, mail and helpers
+│   ├── sockets/         # Real-time events and presence
+│   ├── tests/           # API, storage, real-time and browser tests
+│   └── server.py        # Application entry point
+├── database/
+│   ├── migrations/      # Upgrades for existing databases
+│   └── schema.sql       # Full schema for new installs
+├── docs/
+│   └── screenshots/     # README images
+└── frontend/
+    └── src/             # Components, pages, layouts, context, hooks, services
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.8+
+- Node.js 18+
+- MySQL 8 or MariaDB 10.4+ (XAMPP works)
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/SecureAI-Labs-org/Glint-Project-by-Kelvin-Ballah.git
+cd Glint-Project-by-Kelvin-Ballah
+```
+
+### 2. Create the database
+
+Import `database/schema.sql` through phpMyAdmin, or run:
+
+```bash
+mysql -u root -p < database/schema.sql
+```
+
+### 3. Start the backend
+
+```bash
+cd backend
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env            # Windows: copy .env.example .env
+python server.py
+```
+
+Set a strong `SECRET_KEY` in `.env` before starting. The API runs at `http://localhost:5000`.
+
+### 4. Start the frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+### Upgrading an existing database
+
+New installs can skip this. For an older database, run these once, in order:
+
+1. `database/migrations/002_search_history.sql`
+2. `database/migrations/003_messaging_settings.sql`
+
+## Configuration
+
+### Backend (`backend/.env`)
+
+| Variable | Description | Default |
+|---|---|---|
+| `SECRET_KEY` | Signing key for JWTs. Must be changed. | Development placeholder |
+| `FLASK_DEBUG` | Set to `1` for local development only | Off |
+| `DB_HOST`, `DB_PORT` | Database address | `127.0.0.1`, `3306` |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Database credentials | `root`, empty, `glint` |
+| `DB_SSL`, `DB_SSL_CA` | TLS for hosted databases | Off, system certificates |
+| `FRONTEND_URL` | Base URL used in password reset links | `http://localhost:5173` |
+| `CORS_ORIGINS` | Comma-separated allowed origins (`*` wildcards supported) | `http://localhost:5173` |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASSWORD`, `MAIL_FROM` | SMTP for reset emails. Without a host, the link prints in the terminal. | Unset |
+| `UPLOAD_DIR` | Local media folder | `backend/uploads` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` | Production media storage | Unset, unset, `glint-media` |
+
+### Frontend (`frontend/.env`)
+
+| Variable | Description |
+|---|---|
+| `VITE_API_URL` | Backend URL, without a trailing slash. Leave empty in development. |
+
+## API Overview
+
+All endpoints are under `/api`. Apart from registration, login, password reset and the health check, they require `Authorization: Bearer <token>`.
+
+| Area | Base paths |
+|---|---|
+| Authentication | `/auth/*` |
+| Users and follows | `/users`, `/follow-requests`, `/blocks` |
+| Posts and comments | `/posts`, `/comments` |
+| Stories | `/stories` |
+| Discovery | `/search`, `/explore`, `/reels`, `/hashtags/trending` |
+| Messaging | `/conversations`, `/messages` |
+| Notifications | `/notifications`, `/counts` |
+| Account and settings | `/account/*`, `/settings/*` |
+| Health check | `/health` |
+
+## Security
+
+- Passwords are hashed with bcrypt
+- JWTs expire after 1 day (30 days with "remember me") and are revoked on logout
+- Password reset tokens are hashed, single-use and valid for 1 hour
+- Rate limiting on login, registration, password reset and content creation
+- Images are decoded and re-encoded on upload; videos are checked by file signature and size
+- Size limits: 5 MB avatars, 10 MB images, 50 MB videos
+- Access control is enforced in the API
+
+## Testing
+
+> **Warning:** tests write to the configured database. Use a local, disposable one, and re-import `schema.sql` before each database test run.
+
+```bash
+cd backend
+python tests/test_storage.py     # Storage, using a fake Supabase server
+python tests/test_api.py         # REST API
+python tests/test_realtime.py    # Socket.IO
+```
+
+Browser tests (`tests/e2e_browser.py`, `tests/e2e_realtime.py`) also require Playwright, the backend on port 5000, and a frontend preview:
+
+```bash
+cd frontend
+npm run build
+npx vite preview --port 4173
+```
+
+Add `http://localhost:4173` to `CORS_ORIGINS` first.
+
+## Deployment
+
+Suggested setup: Vercel (frontend), Render (backend), TiDB Cloud (database) and Supabase Storage (media).
+
+**Database (TiDB Cloud)**
+- Use version 8.5+ with foreign keys enabled, since Glint relies on cascading deletes
+- Import `database/schema.sql`
+- Set `DB_PORT=4000` and `DB_SSL=true`, plus your host and credentials
+
+**Media (Supabase Storage)**
+- Create a public bucket named `glint-media`
+- Set the three `SUPABASE_*` variables on the backend
+- Never expose the service role key in the frontend or commit it
+
+**Backend (Render)**
+- Set `SECRET_KEY`, the database variables, `FRONTEND_URL` and `CORS_ORIGINS`
+- Leave `FLASK_DEBUG` unset
+- Run a **single process**, because online presence is stored in memory
+
+**Frontend (Vercel)**
+- Set the root directory to `frontend`
+- Set `VITE_API_URL` to the backend's HTTPS URL
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "Cannot reach the server" or CORS error | Add the exact frontend address to `CORS_ORIGINS` |
+| Media missing after a redeploy | Use Supabase Storage; host disks may be wiped |
+| Media missing locally after moving the project | Copy `backend/uploads/` or set a fixed `UPLOAD_DIR` |
+| `ModuleNotFoundError` after an update | Deploy the whole updated project, not individual files |
+
+## Roadmap
+
+- [x] Authentication, app shell and themes
+- [x] Profiles, follows, privacy and blocking
+- [x] Posts, stories, search, explore and reels
+- [x] Real-time messaging and notifications
+- [x] Settings
+- [ ] Production deployment
+
+## Author
+
+Built by **Kelvin Ballah**, hosted under [SecureAI Labs](https://github.com/SecureAI-Labs-org).
